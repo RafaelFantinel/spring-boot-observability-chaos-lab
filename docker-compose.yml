@@ -1,0 +1,68 @@
+services:
+  app:
+    build: .
+    container_name: obslab-app
+    ports:
+      - "8080:8080"
+    environment:
+      # Payment calls go through Toxiproxy so chaos toxics apply.
+      PAYMENT_BASE_URL: http://toxiproxy:8666
+      OTLP_ENDPOINT: http://tempo:4318/v1/traces
+    depends_on:
+      - toxiproxy
+      - tempo
+
+  # Payment service stub (the "downstream dependency")
+  payment-stub:
+    image: wiremock/wiremock:3.9.1
+    container_name: obslab-payment-stub
+    volumes:
+      - ./docker/wiremock/mappings:/home/wiremock/mappings:ro
+
+  # Chaos engineering proxy between app and payment-stub
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.9.0
+    container_name: obslab-toxiproxy
+    command: ["-host", "0.0.0.0", "-config", "/config/proxies.json"]
+    volumes:
+      - ./docker/toxiproxy/proxies.json:/config/proxies.json:ro
+    ports:
+      - "8474:8474" # admin API (used by chaos scripts)
+      - "8666:8666" # payment proxy
+    depends_on:
+      - payment-stub
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: obslab-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    container_name: obslab-tempo
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./docker/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+    ports:
+      - "3200:3200" # tempo query API
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: obslab-grafana
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+      - tempo

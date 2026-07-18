@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: observability-lab
+
+server:
+  port: 8080
+
+# Downstream payment service — in docker-compose this points at Toxiproxy,
+# which forwards to the WireMock payment stub.
+payment:
+  base-url: ${PAYMENT_BASE_URL:http://localhost:8666}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  tracing:
+    sampling:
+      probability: 1.0
+  otlp:
+    tracing:
+      endpoint: ${OTLP_ENDPOINT:http://localhost:4318/v1/traces}
